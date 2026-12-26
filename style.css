@@ -124,6 +124,9 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; accen
 .field > label { font-weight: 600; display: block; }
 .field .button { margin-top: 8px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.with-unit { display: flex; align-items: center; gap: 8px; }
+.with-unit input { flex: 1; min-width: 0; }
+.unit { white-space: nowrap; }
 .sticky { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--bg); }
 .settings > section, .settings > form { margin-top: 28px; }
 .settings form > .button { margin-top: 20px; }

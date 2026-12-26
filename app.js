@@ -339,6 +339,31 @@ const lines = (text) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
+// 数字だけなら単位をつけて保存する。「1時間」など以前の自由入力はそのまま残す
+const withUnit = (text, unit) => {
+  const value = text.normalize('NFKC').trim();
+  return /^\d+$/.test(value) ? value + unit : text.trim();
+};
+
+// スマホではテンキーが開く数字の欄。単位は欄の横に出す
+function numberField(label, name, unit, value, placeholder) {
+  const number = value.endsWith(unit) ? value.slice(0, -unit.length) : '';
+  const suffix = h('span', { class: 'unit' }, unit);
+  const showUnit = () => (suffix.hidden = !/^\d*$/.test(input.value.normalize('NFKC').trim()));
+  const input = h('input', {
+    type: 'text',
+    inputMode: 'numeric',
+    autocomplete: 'off',
+    name,
+    id: `f-${name}`,
+    placeholder,
+    value: /^\d+$/.test(number) ? number : value,
+    oninput: showUnit,
+  });
+  showUnit();
+  return h('div', { class: 'field' }, h('label', { htmlFor: input.id }, label), h('div', { class: 'with-unit' }, input, suffix));
+}
+
 function editView(id) {
   const r = id ? recipes.find((x) => x.id === id) : null;
   if (id && !r) return notFound();
@@ -387,8 +412,8 @@ function editView(id) {
             ...r,
             ...current, // 編集中に同期で届いたお気に入りや記録を残す
             title: f.title.trim(),
-            servings: f.servings.trim(),
-            time: f.time.trim(),
+            servings: withUnit(f.servings, '人分'),
+            time: withUnit(f.time, '分'),
             tags: [...new Set(f.tags.split(/[\s、,]+/).filter(Boolean))],
             ingredients: parseIngredients(f.ingredients),
             steps: lines(f.steps),
@@ -409,8 +434,8 @@ function editView(id) {
     h(
       'div',
       { class: 'pair' },
-      field('分量', 'servings', { placeholder: '2人分', value: r?.servings ?? '' }),
-      field('時間', 'time', { placeholder: '20分', value: r?.time ?? '' }),
+      numberField('分量', 'servings', '人分', r?.servings ?? '', '2'),
+      numberField('時間', 'time', '分', r?.time ?? '', '20'),
     ),
     field(
       '材料',
