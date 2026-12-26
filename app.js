@@ -326,7 +326,7 @@ function detailView(id) {
 
 // ---------- 編集 ----------
 
-// 「玉ねぎ 1個」のように、最後の空白より後ろを分量として読む
+// 貼り付けた「玉ねぎ 1個」のような行を、最後の空白で材料名と分量に分ける
 function parseIngredients(text) {
   return lines(text).map((line) => {
     const m = line.match(/^(.*\S)\s+(\S+)$/);
@@ -338,6 +338,117 @@ const lines = (text) =>
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
+
+const UNITS_BEFORE = ['大さじ', '小さじ', 'カップ']; // 「大さじ2」のように数字の前につく
+const UNITS_AFTER = ['g', 'kg', 'ml', 'L', 'cc', '個', '本', '枚', '片', 'かけ', '切れ', '束', '袋', 'パック', '缶', '丁', '玉', '株', '合', '杯', 'cm'];
+const UNITS_ALONE = ['少々', '適量', 'ひとつまみ', 'お好みで']; // 数字がいらない
+
+function joinAmount(number, unit) {
+  if (UNITS_ALONE.includes(unit)) return unit;
+  const n = number.normalize('NFKC').trim();
+  if (!n) return '';
+  return UNITS_BEFORE.includes(unit) ? unit + n : n + unit;
+}
+
+// joinAmount の逆。一覧にない書き方は、単位なしの文字としてそのまま残す
+function splitAmount(amount) {
+  if (UNITS_ALONE.includes(amount)) return { number: '', unit: amount };
+  const isNumber = (s) => /^\d[\d./~と]*$/.test(s);
+  for (const unit of UNITS_BEFORE)
+    if (amount.startsWith(unit) && isNumber(amount.slice(unit.length))) return { number: amount.slice(unit.length), unit };
+  for (const unit of UNITS_AFTER)
+    if (amount.endsWith(unit) && isNumber(amount.slice(0, -unit.length))) return { number: amount.slice(0, -unit.length), unit };
+  return { number: amount, unit: '' };
+}
+
+function ingredientEditor(initial) {
+  const rows = h('div', { class: 'ingredient-rows' });
+
+  function addRow({ name = '', amount = '' } = {}, before = null) {
+    const parts = splitAmount(amount);
+    const nameInput = h('input', {
+      type: 'text',
+      class: 'ing-name',
+      'aria-label': '材料名',
+      placeholder: '材料名',
+      value: name,
+      onpaste: (e) => {
+        // 複数行の貼り付けは、1行ずつ別の材料にする
+        const items = parseIngredients(e.clipboardData.getData('text'));
+        if (items.length < 2) return;
+        e.preventDefault();
+        formDirty = true;
+        for (const item of items) addRow(item, row);
+        if (!nameInput.value.trim() && !numberInput.value.trim()) row.remove();
+      },
+    });
+    const numberInput = h('input', {
+      type: 'text',
+      inputMode: 'decimal',
+      autocomplete: 'off',
+      class: 'ing-number',
+      'aria-label': '数量',
+      placeholder: '数量',
+      value: parts.number,
+    });
+    const option = (u) => h('option', { value: u }, u);
+    const unitSelect = h(
+      'select',
+      { class: 'ing-unit', 'aria-label': '単位', onchange: () => toggleNumber() },
+      h('option', { value: '' }, '単位'),
+      [...UNITS_BEFORE, ...UNITS_AFTER, ...UNITS_ALONE].map(option),
+    );
+    unitSelect.value = parts.unit;
+    const toggleNumber = () => (numberInput.disabled = UNITS_ALONE.includes(unitSelect.value));
+    toggleNumber();
+
+    // Enter で保存されてしまわないよう、次の欄へ進める(変換の確定は除く)
+    const enterTo = (next) => (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      next().focus();
+    };
+    nameInput.addEventListener('keydown', enterTo(() => (numberInput.disabled ? unitSelect : numberInput)));
+    numberInput.addEventListener('keydown', enterTo(() => unitSelect));
+
+    const row = h(
+      'div',
+      { class: 'ingredient-row' },
+      nameInput,
+      numberInput,
+      unitSelect,
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'remove',
+          'aria-label': 'この材料を消す',
+          onclick: () => {
+            formDirty = true;
+            row.remove();
+            if (!rows.children.length) addRow();
+          },
+        },
+        '×',
+      ),
+    );
+    row.read = () => ({ name: nameInput.value.trim(), amount: joinAmount(numberInput.value, unitSelect.value) });
+    rows.insertBefore(row, before);
+    return nameInput;
+  }
+
+  initial.forEach((i) => addRow(i));
+  while (rows.children.length < 3) addRow();
+
+  const el = h(
+    'div',
+    { class: 'field', role: 'group', 'aria-labelledby': 'l-ingredients' },
+    h('span', { class: 'label', id: 'l-ingredients' }, '材料'),
+    rows,
+    h('button', { type: 'button', class: 'button', onclick: () => addRow().focus() }, '材料を追加'),
+  );
+  return { el, read: () => [...rows.children].map((row) => row.read()).filter((i) => i.name || i.amount) };
+}
 
 // 数字だけなら単位をつけて保存する。「1時間」など以前の自由入力はそのまま残す
 const withUnit = (text, unit) => {
@@ -368,6 +479,7 @@ function editView(id) {
   const r = id ? recipes.find((x) => x.id === id) : null;
   if (id && !r) return notFound();
 
+  const ingredients = ingredientEditor(r?.ingredients ?? []);
   let photo = r?.photo || '';
   const preview = h('div', { class: 'hero' });
   const removePhoto = h(
@@ -415,7 +527,7 @@ function editView(id) {
             servings: withUnit(f.servings, '人分'),
             time: withUnit(f.time, '分'),
             tags: [...new Set(f.tags.split(/[\s、,]+/).filter(Boolean))],
-            ingredients: parseIngredients(f.ingredients),
+            ingredients: ingredients.read(),
             steps: lines(f.steps),
             memo: f.memo.trim(),
             source: f.source.trim(),
@@ -437,12 +549,7 @@ function editView(id) {
       numberField('分量', 'servings', '人分', r?.servings ?? '', '2'),
       numberField('時間', 'time', '分', r?.time ?? '', '20'),
     ),
-    field(
-      '材料',
-      'ingredients',
-      { rows: 7, placeholder: '玉ねぎ 1個\nしょうゆ 大さじ2', value: r?.ingredients.map((i) => `${i.name} ${i.amount}`.trim()).join('\n') ?? '' },
-      '1行に1つ。空白のあとが分量になります。',
-    ),
+    ingredients.el,
     field('作り方', 'steps', { rows: 8, value: r?.steps.join('\n') ?? '' }, '1行が1つの手順になります。番号は自動でつきます。'),
     field('タグ', 'tags', { placeholder: '和食 作り置き', value: r?.tags.join(' ') ?? '' }, '空白で区切ります。'),
     field('メモ', 'memo', { rows: 3, value: r?.memo ?? '' }),

@@ -49,7 +49,7 @@ main { padding-block: 8px 64px; }
 .button.danger { color: var(--warm); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 
-input:not([type="checkbox"], [type="file"]), textarea {
+input:not([type="checkbox"], [type="file"]), textarea, select {
   width: 100%; min-height: 44px; padding: 8px 12px;
   border: 1px solid var(--line); border-radius: 8px;
   background: var(--surface); color: var(--ink); font: inherit;
@@ -121,9 +121,18 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; accen
 /* 編集・設定 */
 .edit, .settings { max-width: 640px; }
 .field { margin-top: 20px; }
-.field > label { font-weight: 600; display: block; }
+.field > label, .field > .label { font-weight: 600; display: block; }
 .field .button { margin-top: 8px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ingredient-rows { display: grid; gap: 8px; }
+.ingredient-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px 92px 32px; gap: 6px; align-items: center; }
+.ingredient-row input, .ingredient-row select { padding-inline: 8px; }
+.ingredient-row .remove { width: 32px; padding: 0; }
+.ingredient-row input:disabled { opacity: .4; }
+@media (max-width: 359px) {
+  .ingredient-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; padding-bottom: 10px; }
+  .ing-name { grid-column: 1 / -1; }
+}
 .with-unit { display: flex; align-items: center; gap: 8px; }
 .with-unit input { flex: 1; min-width: 0; }
 .unit { white-space: nowrap; }
