@@ -450,6 +450,145 @@ function ingredientEditor(initial) {
   return { el, read: () => [...rows.children].map((row) => row.read()).filter((i) => i.name || i.amount) };
 }
 
+const PHRASES = [
+  ['切る', '混ぜる', '加える', '炒める', '焼く', '煮る', 'ゆでる', '揚げる', '蒸す', '冷ます', '盛り付ける'],
+  ['弱火で', '中火で', '強火で', 'レンジで', 'ふたをして', '1分', '3分', '5分', '10分'],
+];
+
+// 手順を1つずつの欄で入力する。改行すると次の手順に分かれる
+function stepEditor(initial, getIngredientNames) {
+  const rows = h('div', { class: 'step-rows' });
+  let active; // ボタンの言葉を差し込む先
+  let composing = false;
+
+  const activate = (area) => {
+    active = area;
+    for (const row of rows.children) row.classList.toggle('active', row.contains(area));
+  };
+  const fit = (area) => {
+    if (CSS.supports('field-sizing', 'content')) return;
+    area.style.height = 'auto';
+    area.style.height = `${area.scrollHeight + 2}px`;
+  };
+
+  function removeRow(row) {
+    const neighbor = row.previousElementSibling || row.nextElementSibling;
+    row.remove();
+    formDirty = true;
+    const area = neighbor ? neighbor.querySelector('textarea') : addRow();
+    activate(area);
+    return area;
+  }
+
+  function splitLines(area) {
+    if (composing || !area.value.includes('\n')) return;
+    const parts = area.value.split('\n').filter((p, i, all) => p.trim() || i === all.length - 1);
+    area.value = parts[0];
+    fit(area);
+    let last = area;
+    for (const part of parts.slice(1)) last = addRow(part, last.closest('.step-row').nextSibling);
+    last.focus();
+    // 文の途中で改行したときは、分かれた後半の先頭から続ける
+    last.setSelectionRange(0, 0);
+  }
+
+  function addRow(text = '', before = null) {
+    const area = h('textarea', {
+      rows: 1,
+      'aria-label': '手順',
+      value: text,
+      onfocus: () => activate(area),
+      oncompositionstart: () => (composing = true),
+      oncompositionend: () => {
+        composing = false;
+        splitLines(area);
+      },
+      oninput: () => {
+        fit(area);
+        splitLines(area);
+      },
+      onkeydown: (e) => {
+        if (e.key !== 'Backspace' || area.value || e.isComposing || rows.children.length < 2) return;
+        e.preventDefault();
+        removeRow(row).focus();
+      },
+    });
+    const row = h(
+      'div',
+      { class: 'step-row' },
+      area,
+      h('button', { type: 'button', class: 'remove', 'aria-label': 'この手順を消す', onclick: () => removeRow(row) }, '×'),
+    );
+    rows.insertBefore(row, before);
+    requestAnimationFrame(() => fit(area));
+    return area;
+  }
+
+  function insert(word) {
+    if (composing) {
+      // 変換中の文字を確定させてから差し込む
+      active.blur();
+      active.focus();
+    }
+    active.setRangeText(word, active.selectionStart, active.selectionEnd, 'end');
+    formDirty = true;
+    fit(active);
+  }
+  const chip = (word) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'chip',
+        onpointerdown: (e) => e.pointerType === 'mouse' && e.preventDefault(),
+        onmousedown: (e) => e.preventDefault(), // 入力欄のカーソルを保つ
+        onclick: () => insert(word),
+      },
+      word,
+    );
+
+  const names = h('div', { class: 'phrase-row' });
+  const refresh = () => {
+    const words = [...new Set(getIngredientNames()), 'を', 'と', 'に', 'で', '、'];
+    if (words.join('\n') === refresh.last) return;
+    refresh.last = words.join('\n');
+    names.replaceChildren(...words.map(chip));
+  };
+  refresh();
+
+  initial.forEach((s) => addRow(s));
+  if (!rows.children.length) addRow();
+  activate(rows.lastElementChild.querySelector('textarea'));
+
+  const el = h(
+    'div',
+    { class: 'field', role: 'group', 'aria-labelledby': 'l-steps' },
+    h('span', { class: 'label', id: 'l-steps' }, '作り方'),
+    h('p', { class: 'hint' }, '改行すると次の手順に進みます。下のボタンで言葉を差し込めます。'),
+    rows,
+    h('div', { class: 'phrases' }, names, PHRASES.map((words) => h('div', { class: 'phrase-row' }, words.map(chip)))),
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'button',
+        onclick: () => {
+          const area = addRow();
+          activate(area);
+          // スマホではキーボードを出さず、ボタンだけでも書けるようにする
+          if (matchMedia('(pointer: fine)').matches) area.focus();
+        },
+      },
+      '手順を追加',
+    ),
+  );
+  return {
+    el,
+    refresh,
+    read: () => [...rows.querySelectorAll('textarea')].map((a) => a.value.trim()).filter(Boolean),
+  };
+}
+
 // 数字だけなら単位をつけて保存する。「1時間」など以前の自由入力はそのまま残す
 const withUnit = (text, unit) => {
   const value = text.normalize('NFKC').trim();
@@ -480,6 +619,8 @@ function editView(id) {
   if (id && !r) return notFound();
 
   const ingredients = ingredientEditor(r?.ingredients ?? []);
+  const steps = stepEditor(r?.steps ?? [], () => ingredients.read().map((i) => i.name).filter(Boolean));
+  for (const type of ['input', 'click', 'focusout']) ingredients.el.addEventListener(type, steps.refresh);
   let photo = r?.photo || '';
   const preview = h('div', { class: 'hero' });
   const removePhoto = h(
@@ -528,7 +669,7 @@ function editView(id) {
             time: withUnit(f.time, '分'),
             tags: [...new Set(f.tags.split(/[\s、,]+/).filter(Boolean))],
             ingredients: ingredients.read(),
-            steps: lines(f.steps),
+            steps: steps.read(),
             memo: f.memo.trim(),
             source: f.source.trim(),
             photo,
@@ -550,7 +691,7 @@ function editView(id) {
       numberField('時間', 'time', '分', r?.time ?? '', '20'),
     ),
     ingredients.el,
-    field('作り方', 'steps', { rows: 8, value: r?.steps.join('\n') ?? '' }, '1行が1つの手順になります。番号は自動でつきます。'),
+    steps.el,
     field('タグ', 'tags', { placeholder: '和食 作り置き', value: r?.tags.join(' ') ?? '' }, '空白で区切ります。'),
     field('メモ', 'memo', { rows: 3, value: r?.memo ?? '' }),
     field('参考にしたもの', 'source', { placeholder: 'URL や本の名前', value: r?.source ?? '' }),

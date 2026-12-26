@@ -133,6 +133,17 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; accen
   .ingredient-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; padding-bottom: 10px; }
   .ing-name { grid-column: 1 / -1; }
 }
+.step-rows { display: grid; gap: 8px; counter-reset: step; }
+.step-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 32px; gap: 6px; align-items: start; counter-increment: step; }
+.step-row::before { content: counter(step); line-height: 44px; text-align: center; font-weight: 700; color: var(--muted); }
+.step-row.active::before { color: var(--accent); }
+.step-row.active textarea { border-color: var(--accent); }
+.step-row textarea { min-height: 44px; resize: none; }
+.step-row .remove { width: 32px; padding: 0; }
+.phrases { display: grid; gap: 8px; margin-top: 12px; }
+.phrase-row { display: flex; gap: 8px; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
+.phrase-row .chip { flex: none; min-height: 40px; touch-action: manipulation; }
+@media (pointer: fine) { .phrase-row { flex-wrap: wrap; } }
 .with-unit { display: flex; align-items: center; gap: 8px; }
 .with-unit input { flex: 1; min-width: 0; }
 .unit { white-space: nowrap; }
